@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Freedom Journey — Educational Interactive</title>
+<style>
+  body { margin:0; font-family: system-ui, Arial; background:#0b132b; color:#fff; }
+  #game { position:relative; width:960px; height:540px; margin:16px auto; background:#1c2541; overflow:hidden; border-radius:16px; box-shadow:0 10px 30px rgba(0,0,0,.4);}  
+  .scene { position:absolute; inset:0; transition: background 1s; }
+  .label { position:absolute; top:12px; left:12px; background:rgba(0,0,0,.5); padding:6px 10px; border-radius:10px; font-weight:600; }
+
+  /* Characters */
+  #player, .npc { position:absolute; width:56px; height:110px; }
+  #player { left:80px; top:360px; }
+  .npc { border-radius:12px; }
+  .body { position:absolute; inset:12px 0 0 0; background:#f4a261; border-radius:12px; }
+  .head { position:absolute; top:-26px; left:12px; width:32px; height:32px; background:#f1c27d; border-radius:50%; }
+  .mouth { position:absolute; bottom:8px; left:10px; width:12px; height:4px; background:#000; border-radius:2px; }
+  .talking .mouth { animation: talk .25s infinite alternate; }
+  @keyframes talk { from { height:4px; } to { height:8px; } }
+  .walk { animation: walk .4s infinite; }
+  .run { animation: run .2s infinite; }
+  @keyframes walk { from { transform: translateY(0);} to { transform: translateY(2px);} }
+  @keyframes run { from { transform: translateY(0);} to { transform: translateY(4px);} }
+
+  /* UI */
+  #ui { position:absolute; inset:auto 0 0 0; background:rgba(0,0,0,.6); padding:8px; display:flex; gap:12px; align-items:center; }
+  #health, #stealth { width:160px; height:12px; background:#555; border-radius:6px; overflow:hidden; }
+  #health > div { height:100%; background:#2ecc71; width:100%; }
+  #stealth > div { height:100%; background:#f1c40f; width:100%; }
+  #inventory { display:flex; gap:6px; flex-wrap:wrap; max-width:360px; }
+  .item { padding:4px 6px; background:#333; border-radius:6px; cursor:pointer; font-size:12px; }
+
+  #dialogue { position:absolute; left:16px; right:16px; bottom:64px; background:rgba(0,0,0,.75); padding:12px; border-radius:12px; display:none; }
+  #choices button { margin:6px 6px 0 0; }
+
+  .hint { position:absolute; right:12px; top:12px; background:rgba(0,0,0,.5); padding:8px 10px; border-radius:10px; font-size:12px; }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="scene" class="scene"></div>
+  <div class="label" id="sceneLabel"></div>
+
+  <div id="player">
+    <div class="body"></div>
+    <div class="head"><div class="mouth"></div></div>
+  </div>
+
+  <!-- NPCs -->
+  <div class="npc" id="npcGuide" style="left:520px; top:360px; background:#e9c46a;">
+    <div class="body"></div><div class="head"><div class="mouth"></div></div>
+  </div>
+  <div class="npc" id="npcAlly" style="left:260px; top:360px; background:#a8dadc; display:none;">
+    <div class="body"></div><div class="head"><div class="mouth"></div></div>
+  </div>
+
+  <div id="dialogue">
+    <div id="text"></div>
+    <div id="choices"></div>
+  </div>
+
+  <div id="ui">
+    <div>Health</div>
+    <div id="health"><div></div></div>
+    <div>Stealth</div>
+    <div id="stealth"><div></div></div>
+    <div>Inventory:</div>
+    <div id="inventory"></div>
+    <div style="margin-left:auto">Arrows move • Shift run • E interact • H hide</div>
+  </div>
+  <div class="hint" id="hint"></div>
+</div>
+
+<script>
+/* Educational, non-violent interactive focusing on decisions, helpers, and geography */
+const player = document.getElementById('player');
+const npcGuide = document.getElementById('npcGuide');
+const npcAlly = document.getElementById('npcAlly');
+const dialogue = document.getElementById('dialogue');
+const text = document.getElementById('text');
+const choices = document.getElementById('choices');
+const healthBar = document.querySelector('#health > div');
+const stealthBar = document.querySelector('#stealth > div');
+const inventoryEl = document.getElementById('inventory');
+const sceneEl = document.getElementById('scene');
+const sceneLabel = document.getElementById('sceneLabel');
+const hint = document.getElementById('hint');
+
+let health = 100;
+let stealth = 100;
+let inv = [];
+let x = 80, y = 360;
+let speed = 2;
+let sceneIndex = 0;
+let timeStart = Date.now();
+let hidden = false;
+
+const scenes = [
+  { name:'Wooded Path', bg:'linear-gradient(#2a9d8f,#264653)', hint:'Follow natural landmarks. Staying hidden helps.' },
+  { name:'River Crossing', bg:'linear-gradient(#1d3557,#457b9d)', hint:'Water routes can guide you north.' },
+  { name:'Safe House', bg:'linear-gradient(#2b9348,#55a630)', hint:'Allies may provide supplies and maps.' },
+  { name:'Underground Railroad', bg:'linear-gradient(#90dbf4,#cdb4db)', hint:'You found coordinated help to continue north.' }
+];
+
+function setHealth(v){ health = Math.max(0, Math.min(100, v)); healthBar.style.width = health+'%'; if(health<=0) end('delayed'); }
+function setStealth(v){ stealth = Math.max(0, Math.min(100, v)); stealthBar.style.width = stealth+'%'; }
+function addItem(name){ if(!inv.includes(name)){ inv.push(name); renderInv(); }}
+function renderInv(){ inventoryEl.innerHTML=''; inv.forEach(i=>{ const d=document.createElement('div'); d.className='item'; d.textContent=i; d.onclick=()=>useItem(i); inventoryEl.appendChild(d); }); }
+function useItem(i){
+  if(i==='Bandage'){ setHealth(health+20); removeItem(i); }
+  if(i==='Map'){ setStealth(stealth+10); hint.textContent='Map helps you choose safer paths.'; }
+  if(i==='Food'){ setHealth(health+10); removeItem(i); }
+}
+function removeItem(i){ inv=inv.filter(x=>x!==i); renderInv(); }
+
+function end(outcome){
+  const minutes = Math.round((Date.now()-timeStart)/60000);
+  if(outcome==='win') alert('You reached coordinated help via the Underground Railroad. Time: ~'+minutes+' minutes.');
+  else alert('Your journey was delayed. Reflect on choices and try again.');
+  location.reload();
+}
+
+const keys = {};
+window.addEventListener('keydown', e=> keys[e.key]=true);
+window.addEventListener('keyup', e=> keys[e.key]=false);
+
+function move(){
+  let moving=false;
+  speed = keys['Shift']?4:2;
+  if(keys['ArrowLeft']){ x-=speed; moving=true; }
+  if(keys['ArrowRight']){ x+=speed; moving=true; }
+  if(keys['ArrowUp']){ y-=speed; moving=true; }
+  if(keys['ArrowDown']){ y+=speed; moving=true; }
+  if(keys['h']||keys['H']){ hidden=true; setStealth(stealth+0.2); } else hidden=false;
+  x=Math.max(0,Math.min(904,x)); y=Math.max(0,Math.min(420,y));
+  player.style.left=x+'px'; player.style.top=y+'px';
+  player.classList.toggle('walk', moving && !keys['Shift']);
+  player.classList.toggle('run', moving && keys['Shift']);
+  if(moving && keys['Shift']) setStealth(stealth-0.1);
+}
+
+function near(a,b){ const ar=a.getBoundingClientRect(), br=b.getBoundingClientRect(); return Math.hypot(ar.left-br.left, ar.top-br.top)<80; }
+
+function openDialogue(npc, content){
+  dialogue.style.display='block'; player.classList.add('talking'); npc.classList.add('talking');
+  text.textContent=content.text; choices.innerHTML='';
+  content.choices.forEach(c=>{
+    const b=document.createElement('button'); b.textContent=c.label; b.onclick=()=>{ c.action(); }; choices.appendChild(b);
+  });
+}
+function closeDialogue(){ dialogue.style.display='none'; player.classList.remove('talking'); npcGuide.classList.remove('talking'); npcAlly.classList.remove('talking'); }
+
+function talkGuide(){
+  openDialogue(npcGuide,{
+    text:'A guide offers advice about safer travel and helpers.',
+    choices:[
+      { label:'Ask for directions', action:()=>{ text.textContent='Follow the river north at night. Here is a bandage.'; addItem('Bandage'); } },
+      { label:'Ask about allies', action:()=>{ text.textContent='A safe house is ahead. Look for a lantern symbol.'; } },
+      { label:'Thank and leave', action: closeDialogue }
+    ]
+  });
+}
+
+function talkAlly(){
+  openDialogue(npcAlly,{
+    text:'An ally offers supplies and information.',
+    choices:[
+      { label:'Accept map', action:()=>{ addItem('Map'); text.textContent='The map marks rivers and safe paths.'; } },
+      { label:'Accept food', action:()=>{ addItem('Food'); text.textContent='Food helps maintain strength.'; } },
+      { label:'Rest briefly', action:()=>{ setHealth(health-5); setStealth(stealth+10); text.textContent='Resting restores calm but costs time.'; } },
+      { label:'Leave quietly', action: closeDialogue }
+    ]
+  });
+}
+
+function check(){
+  if((keys['e']||keys['E']) && near(player,npcGuide)) talkGuide();
+  if((keys['e']||keys['E']) && npcAlly.style.display!=='none' && near(player,npcAlly)) talkAlly();
+
+  // Transition scenes
+  if(x>900){
+    sceneIndex++;
+    if(sceneIndex===2){ npcAlly.style.display='block'; }
+    if(sceneIndex>=scenes.length-1){ end('win'); }
+    else { x=10; loadScene(); }
+  }
+
+  // Educational consequences (non-violent)
+  if(!hidden && stealth<30) setHealth(health-0.05);
+}
+
+function loadScene(){
+  const s = scenes[sceneIndex];
+  sceneEl.style.background = s.bg;
+  sceneLabel.textContent = s.name;
+  hint.textContent = s.hint;
+}
+
+function loop(){ move(); check(); requestAnimationFrame(loop); }
+loadScene(); loop();
+</script>
+</body>
+</html>
